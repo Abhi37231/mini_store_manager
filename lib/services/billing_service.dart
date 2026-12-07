@@ -23,6 +23,9 @@ class BillingService {
   CollectionReference<Map<String, dynamic>> get _salesRef =>
       _firestore.collection('users').doc(_uid).collection('sales');
 
+  CollectionReference<Map<String, dynamic>> get _customersRef =>
+      _firestore.collection('users').doc(_uid).collection('customers');
+
   DocumentReference<Map<String, dynamic>> get _counterDocRef => _firestore
       .collection('users')
       .doc(_uid)
@@ -49,9 +52,11 @@ class BillingService {
   Future<SaleTransaction> completeSale({
     required List<CartItem> cartItems,
     String customerName = 'Walk-in Customer',
+    String customerPhone = '',
     double discountAmount = 0.0,
     double billTaxPercent = 0.0,
     bool isPaid = true,
+    String paymentMethod = 'Cash',
   }) async {
     if (cartItems.isEmpty) {
       throw Exception('Cart is empty.');
@@ -60,6 +65,7 @@ class BillingService {
     final cleanCustomer = customerName.trim().isEmpty
         ? 'Walk-in Customer'
         : customerName.trim();
+    final cleanPhone = customerPhone.trim().replaceAll(RegExp(r'\s+'), '');
 
     final now = DateTime.now();
     final saleDocRef = _salesRef.doc();
@@ -161,31 +167,70 @@ class BillingService {
         {'lastBillNumber': nextNumber},
         SetOptions(merge: true),
       );
+
+      final initialPaid = isPaid ? grandTotal : 0.0;
+      final initialPayments = isPaid
+          ? [
+              PaymentEntry(
+                amount: grandTotal,
+                method: paymentMethod,
+                paidAt: now,
+              ),
+            ]
+          : <PaymentEntry>[];
+
       transaction.set(saleDocRef, {
         'billNumber': billNumber,
         'customerName': cleanCustomer,
+        'customerPhone': cleanPhone,
         'items': saleItems.map((e) => e.toMap()).toList(),
         'subtotal': subtotal,
         'discountAmount': safeDiscount,
         'taxAmount': totalTax,
         'taxSummary': taxSummary,
         'totalAmount': grandTotal,
+        'paidAmount': initialPaid,
         'isPaid': isPaid,
+        'paymentMethod': paymentMethod,
+        'payments': initialPayments.map((e) => e.toMap()).toList(),
         'createdAt': Timestamp.fromDate(now),
       });
+
+      if (cleanPhone.isNotEmpty) {
+        transaction.set(_customersRef.doc(cleanPhone), {
+          'name': cleanCustomer,
+          'phone': cleanPhone,
+          'createdAt': FieldValue.serverTimestamp(),
+        }, SetOptions(merge: true));
+      }
     });
+
+    final initialPaid = isPaid ? grandTotal : 0.0;
+    final initialPayments = isPaid
+        ? [
+            PaymentEntry(
+              amount: grandTotal,
+              method: paymentMethod,
+              paidAt: now,
+            ),
+          ]
+        : <PaymentEntry>[];
 
     return SaleTransaction(
       id: saleDocRef.id,
       billNumber: billNumber,
       customerName: cleanCustomer,
+      customerPhone: cleanPhone,
       items: saleItems,
       subtotal: subtotal,
       discountAmount: safeDiscount,
       taxAmount: totalTax,
       taxSummary: taxSummary,
       totalAmount: grandTotal,
+      paidAmount: initialPaid,
       isPaid: isPaid,
+      paymentMethod: paymentMethod,
+      payments: initialPayments,
       createdAt: now,
     );
   }
@@ -194,9 +239,11 @@ class BillingService {
   Future<void> updateSale({
     required SaleTransaction originalSale,
     required String customerName,
+    String? customerPhone,
     required List<SaleItem> updatedItems,
     double? discountAmount,
     bool? isPaid,
+    String? paymentMethod,
   }) async {
     if (updatedItems.isEmpty) {
       throw Exception('A bill must contain at least one item.');
@@ -205,6 +252,9 @@ class BillingService {
     final cleanCustomer = customerName.trim().isEmpty
         ? 'Walk-in Customer'
         : customerName.trim();
+    final cleanPhone = (customerPhone ?? originalSale.customerPhone)
+        .trim()
+        .replaceAll(RegExp(r'\s+'), '');
 
     final newSubtotal = updatedItems.fold<double>(
       0.0,
@@ -288,16 +338,227 @@ class BillingService {
         });
       }
 
+      final nextIsPaid = isPaid ?? originalSale.isPaid;
+      final nextMethod = paymentMethod ?? originalSale.paymentMethod;
+      final double nextPaidAmount;
+      final List<PaymentEntry> nextPayments;
+
+      if (!nextIsPaid) {
+        // Switching to Unpaid clears paidAmount & payments so due shows under customer.
+        nextPaidAmount = 0.0;
+        nextPayments = [];
+      } else {
+        nextPaidAmount = newTotal;
+        nextPayments = [
+          PaymentEntry(
+            amount: newTotal,
+            method: nextMethod,
+            paidAt: originalSale.isPaid ? originalSale.createdAt : DateTime.now(),
+          ),
+        ];
+      }
+
       transaction.update(_salesRef.doc(originalSale.id), {
         'customerName': cleanCustomer,
+        'customerPhone': cleanPhone,
         'items': updatedItems.map((e) => e.toMap()).toList(),
         'subtotal': newSubtotal,
         'discountAmount': newDiscount,
         'taxAmount': newItemTax,
         'taxSummary': newTaxSummary,
         'totalAmount': newTotal,
-        'isPaid': isPaid ?? originalSale.isPaid,
+        'paidAmount': nextPaidAmount,
+        'isPaid': nextIsPaid,
+        'paymentMethod': nextMethod,
+        'payments': nextPayments.map((e) => e.toMap()).toList(),
       });
+    });
+  }
+
+  /// Creates a separate Dues Payment bill/receipt (PAY-001, PAY-002...)
+  /// without altering the customer's original unpaid purchase bills.
+  Future<SaleTransaction> createDuePaymentBill({
+    required String customerName,
+    required String customerPhone,
+    required double amount,
+    required String paymentMethod,
+    String itemLabel = 'Pending Dues Payment',
+  }) async {
+    if (amount <= 0) {
+      throw Exception('Payment amount must be greater than 0.');
+    }
+
+    final cleanCustomer = customerName.trim().isEmpty
+        ? 'Walk-in Customer'
+        : customerName.trim();
+    final cleanPhone = customerPhone.trim().replaceAll(RegExp(r'\s+'), '');
+    final cleanAmount = double.parse(amount.toStringAsFixed(2));
+    final now = DateTime.now();
+    final saleDocRef = _salesRef.doc();
+
+    final paymentItem = SaleItem(
+      productId: '',
+      name: itemLabel,
+      unit: 'payment',
+      originalPrice: cleanAmount,
+      unitPrice: cleanAmount,
+      quantity: 1,
+      lineTotal: cleanAmount,
+    );
+    final paymentEntry = PaymentEntry(
+      amount: cleanAmount,
+      method: paymentMethod,
+      paidAt: now,
+    );
+
+    late String billNumber;
+
+    await _firestore.runTransaction((transaction) async {
+      final counterSnap = await transaction.get(_counterDocRef);
+      final lastDueNumber = counterSnap.exists
+          ? ((counterSnap.data()?['lastDueBillNumber'] as num?)?.toInt() ?? 0)
+          : 0;
+      final nextDueNumber = lastDueNumber + 1;
+      billNumber = 'PAY-${nextDueNumber.toString().padLeft(3, '0')}';
+
+      transaction.set(
+        _counterDocRef,
+        {'lastDueBillNumber': nextDueNumber},
+        SetOptions(merge: true),
+      );
+
+      transaction.set(saleDocRef, {
+        'billNumber': billNumber,
+        'customerName': cleanCustomer,
+        'customerPhone': cleanPhone,
+        'items': [paymentItem.toMap()],
+        'subtotal': cleanAmount,
+        'discountAmount': 0.0,
+        'taxAmount': 0.0,
+        'taxSummary': <String, double>{},
+        'totalAmount': cleanAmount,
+        'paidAmount': cleanAmount,
+        'isPaid': true,
+        'paymentMethod': paymentMethod,
+        'isDuePayment': true,
+        'payments': [paymentEntry.toMap()],
+        'createdAt': Timestamp.fromDate(now),
+      });
+    });
+
+    return SaleTransaction(
+      id: saleDocRef.id,
+      billNumber: billNumber,
+      customerName: cleanCustomer,
+      customerPhone: cleanPhone,
+      items: [paymentItem],
+      subtotal: cleanAmount,
+      totalAmount: cleanAmount,
+      paidAmount: cleanAmount,
+      isPaid: true,
+      paymentMethod: paymentMethod,
+      isDuePayment: true,
+      payments: [paymentEntry],
+      createdAt: now,
+    );
+  }
+
+  /// Marks a single bill as fully Paid with the chosen payment method.
+  Future<void> markAsPaid(
+    String saleId, {
+    String paymentMethod = 'Cash',
+  }) async {
+    final now = DateTime.now();
+    await _firestore.runTransaction((transaction) async {
+      final docRef = _salesRef.doc(saleId);
+      final snap = await transaction.get(docRef);
+      if (!snap.exists) return;
+
+      final sale = SaleTransaction.fromMap(snap.id, snap.data()!);
+      final remaining = sale.pendingAmount;
+      final updatedPayments = [...sale.payments];
+      if (remaining > 0.005) {
+        updatedPayments.add(
+          PaymentEntry(
+            amount: remaining,
+            method: paymentMethod,
+            paidAt: now,
+          ),
+        );
+      }
+
+      transaction.update(docRef, {
+        'isPaid': true,
+        'paidAmount': sale.totalAmount,
+        'paymentMethod': paymentMethod,
+        'payments': updatedPayments.map((e) => e.toMap()).toList(),
+      });
+    });
+  }
+
+  /// Applies a full or partial payment (e.g. 5000 out of 10000 due) across
+  /// the customer's unpaid bills (oldest first) in one atomic Firestore transaction.
+  Future<void> recordCustomerPayment({
+    required List<SaleTransaction> pendingBills,
+    required double amount,
+    required String paymentMethod,
+  }) async {
+    if (amount <= 0) {
+      throw Exception('Payment amount must be greater than 0.');
+    }
+
+    final sorted = [...pendingBills]
+      ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
+
+    final now = DateTime.now();
+
+    await _firestore.runTransaction((transaction) async {
+      final snapshots = <DocumentSnapshot<Map<String, dynamic>>>[];
+      for (final bill in sorted) {
+        final snap = await transaction.get(_salesRef.doc(bill.id));
+        if (snap.exists) {
+          snapshots.add(snap);
+        }
+      }
+
+      double remainingToApply = amount;
+
+      for (final snap in snapshots) {
+        if (remainingToApply <= 0.005) break;
+
+        final liveBill = SaleTransaction.fromMap(snap.id, snap.data()!);
+        final billPending = liveBill.pendingAmount;
+        if (billPending <= 0.005) continue;
+
+        final applied = remainingToApply >= billPending
+            ? billPending
+            : remainingToApply;
+        final cleanApplied = double.parse(applied.toStringAsFixed(2));
+        final newPaidAmount = double.parse(
+          (liveBill.paidAmount + cleanApplied)
+              .clamp(0.0, liveBill.totalAmount)
+              .toStringAsFixed(2),
+        );
+        final isNowPaid = newPaidAmount + 0.005 >= liveBill.totalAmount;
+
+        final updatedPayments = [
+          ...liveBill.payments,
+          PaymentEntry(
+            amount: cleanApplied,
+            method: paymentMethod,
+            paidAt: now,
+          ),
+        ];
+
+        transaction.update(_salesRef.doc(snap.id), {
+          'paidAmount': isNowPaid ? liveBill.totalAmount : newPaidAmount,
+          'isPaid': isNowPaid,
+          'paymentMethod': paymentMethod,
+          'payments': updatedPayments.map((e) => e.toMap()).toList(),
+        });
+
+        remainingToApply -= cleanApplied;
+      }
     });
   }
 

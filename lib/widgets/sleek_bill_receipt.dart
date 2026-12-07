@@ -1,12 +1,13 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import '../models/sale_transaction.dart';
+import '../services/bill_pdf_service.dart';
 import '../utils/app_theme.dart';
 import '../utils/formatters.dart';
 
 /// Sleek thermal/retail-style invoice dialog modeled after standard Indian GST bills.
-/// Reused after Billing checkout and when viewing bills in Sales History.
-class SleekBillReceiptDialog extends StatelessWidget {
+/// Supports Share PDF, Print Bill, and optional Edit / Delete actions.
+class SleekBillReceiptDialog extends StatefulWidget {
   final SaleTransaction sale;
   final VoidCallback? onEdit;
   final VoidCallback? onDelete;
@@ -18,6 +19,11 @@ class SleekBillReceiptDialog extends StatelessWidget {
     this.onDelete,
   });
 
+  @override
+  State<SleekBillReceiptDialog> createState() => _SleekBillReceiptDialogState();
+}
+
+class _SleekBillReceiptDialogState extends State<SleekBillReceiptDialog> {
   static const List<String> _months = [
     'Jan',
     'Feb',
@@ -33,14 +39,53 @@ class SleekBillReceiptDialog extends StatelessWidget {
     'Dec',
   ];
 
+  bool _isBusy = false;
+
   String _shortDate(DateTime dt) {
     final day = dt.day.toString().padLeft(2, '0');
     final month = _months[dt.month - 1];
     return '$day - $month - ${dt.year}';
   }
 
+  Future<void> _handleSharePdf() async {
+    if (_isBusy) return;
+    setState(() => _isBusy = true);
+    try {
+      await BillPdfService.shareBillPdf(widget.sale);
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Could not share PDF: $e'),
+          backgroundColor: AppTheme.errorColor,
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _isBusy = false);
+    }
+  }
+
+  Future<void> _handlePrint() async {
+    if (_isBusy) return;
+    setState(() => _isBusy = true);
+    try {
+      await BillPdfService.printBill(widget.sale);
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Could not print bill: $e'),
+          backgroundColor: AppTheme.errorColor,
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _isBusy = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
+    final sale = widget.sale;
     final user = FirebaseAuth.instance.currentUser;
     final shopName =
         (user?.displayName != null && user!.displayName!.trim().isNotEmpty)
@@ -87,7 +132,11 @@ class SleekBillReceiptDialog extends StatelessWidget {
                         borderRadius: BorderRadius.circular(4),
                       ),
                       child: Text(
-                        sale.isPaid ? 'PAID' : 'UNPAID',
+                        sale.isDuePayment
+                            ? 'DUES PAID • ${sale.paymentMethod.toUpperCase()}'
+                            : (sale.isPaid
+                                  ? 'PAID • ${sale.paymentMethod.toUpperCase()}'
+                                  : sale.statusLabel),
                         style: const TextStyle(
                           color: Colors.white,
                           fontSize: 11,
@@ -99,21 +148,21 @@ class SleekBillReceiptDialog extends StatelessWidget {
                     Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        if (onEdit != null)
+                        if (widget.onEdit != null)
                           IconButton(
                             tooltip: 'Edit Bill',
                             onPressed: () {
                               Navigator.pop(context);
-                              onEdit!();
+                              widget.onEdit!();
                             },
                             icon: const Icon(Icons.edit_outlined, size: 20),
                           ),
-                        if (onDelete != null)
+                        if (widget.onDelete != null)
                           IconButton(
                             tooltip: 'Delete Bill',
                             onPressed: () {
                               Navigator.pop(context);
-                              onDelete!();
+                              widget.onDelete!();
                             },
                             icon: const Icon(
                               Icons.delete_outline_rounded,
@@ -175,7 +224,9 @@ class SleekBillReceiptDialog extends StatelessWidget {
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      'Customer: ${sale.customerName}',
+                      sale.customerPhone.isNotEmpty
+                          ? 'Customer: ${sale.customerName} (${sale.customerPhone})'
+                          : 'Customer: ${sale.customerName}',
                       style: TextStyle(
                         fontSize: 12.5,
                         color: Colors.grey.shade800,
@@ -403,6 +454,51 @@ class SleekBillReceiptDialog extends StatelessWidget {
                         ],
                       ),
                     ),
+                    if (!sale.isPaid && sale.paidAmount > 0.005) ...[
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          const Text(
+                            'Paid',
+                            style: TextStyle(
+                              fontSize: 13,
+                              color: AppTheme.successColor,
+                            ),
+                          ),
+                          Text(
+                            Formatters.currency(sale.paidAmount),
+                            style: const TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              color: AppTheme.successColor,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 2),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          const Text(
+                            'Balance Due',
+                            style: TextStyle(
+                              fontSize: 13,
+                              color: AppTheme.errorColor,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          Text(
+                            Formatters.currency(sale.pendingAmount),
+                            style: const TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.bold,
+                              color: AppTheme.errorColor,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                    ],
                     const _DashedDivider(),
                     const SizedBox(height: 12),
                     const Text(
@@ -414,8 +510,40 @@ class SleekBillReceiptDialog extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(height: 14),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: OutlinedButton.icon(
+                            onPressed: _isBusy ? null : _handleSharePdf,
+                            style: OutlinedButton.styleFrom(
+                              padding: const EdgeInsets.symmetric(vertical: 12),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                            ),
+                            icon: const Icon(Icons.share_rounded, size: 18),
+                            label: const Text('Share PDF'),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: OutlinedButton.icon(
+                            onPressed: _isBusy ? null : _handlePrint,
+                            style: OutlinedButton.styleFrom(
+                              padding: const EdgeInsets.symmetric(vertical: 12),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                            ),
+                            icon: const Icon(Icons.print_outlined, size: 18),
+                            label: const Text('Print'),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
                     ElevatedButton(
-                      onPressed: () => Navigator.pop(context),
+                      onPressed: _isBusy ? null : () => Navigator.pop(context),
                       child: const Text('Done'),
                     ),
                   ],

@@ -4,7 +4,7 @@ import '../../services/billing_service.dart';
 import '../../utils/app_theme.dart';
 import '../../utils/formatters.dart';
 
-/// Modal sheet for editing an existing bill's customer name, item quantities, and prices.
+/// Modal sheet for editing an existing bill's customer info, payment status, quantities, and prices.
 class EditSaleSheet extends StatefulWidget {
   final SaleTransaction sale;
 
@@ -17,19 +17,26 @@ class EditSaleSheet extends StatefulWidget {
 class _EditSaleSheetState extends State<EditSaleSheet> {
   final _billingService = BillingService();
   late final TextEditingController _customerController;
+  late final TextEditingController _phoneController;
   late List<SaleItem> _items;
+  late bool _isPaid;
+  late String _paymentMethod;
   bool _isSaving = false;
 
   @override
   void initState() {
     super.initState();
     _customerController = TextEditingController(text: widget.sale.customerName);
+    _phoneController = TextEditingController(text: widget.sale.customerPhone);
     _items = List<SaleItem>.from(widget.sale.items);
+    _isPaid = widget.sale.isPaid;
+    _paymentMethod = widget.sale.paymentMethod;
   }
 
   @override
   void dispose() {
     _customerController.dispose();
+    _phoneController.dispose();
     super.dispose();
   }
 
@@ -130,13 +137,30 @@ class _EditSaleSheetState extends State<EditSaleSheet> {
 
   Future<void> _saveChanges() async {
     if (_items.isEmpty || _isSaving) return;
+
+    final name = _customerController.text.trim().toLowerCase();
+    if (!_isPaid && (name.isEmpty || name == 'walk-in customer')) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Enter a customer name (not Walk-in Customer) to save as Unpaid.',
+          ),
+          backgroundColor: AppTheme.errorColor,
+        ),
+      );
+      return;
+    }
+
     setState(() => _isSaving = true);
 
     try {
       await _billingService.updateSale(
         originalSale: widget.sale,
         customerName: _customerController.text,
+        customerPhone: _phoneController.text,
         updatedItems: _items,
+        isPaid: _isPaid,
+        paymentMethod: _paymentMethod,
       );
       if (!mounted) return;
       Navigator.pop(context, true);
@@ -174,24 +198,74 @@ class _EditSaleSheetState extends State<EditSaleSheet> {
                   context,
                 ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold),
               ),
-              IconButton(
-                onPressed: () => Navigator.pop(context),
-                icon: const Icon(Icons.close_rounded),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  ChoiceChip(
+                    label: Text(_isPaid ? 'Paid' : 'Unpaid'),
+                    selected: _isPaid,
+                    onSelected: (val) => setState(() => _isPaid = val),
+                  ),
+                  IconButton(
+                    onPressed: () => Navigator.pop(context),
+                    icon: const Icon(Icons.close_rounded),
+                  ),
+                ],
               ),
             ],
           ),
           const SizedBox(height: 10),
-          TextField(
-            controller: _customerController,
-            textCapitalization: TextCapitalization.words,
-            decoration: const InputDecoration(
-              labelText: 'Customer Name',
-              prefixIcon: Icon(Icons.person_outline_rounded),
+          if (_isPaid) ...[
+            Row(
+              children: [
+                const Text(
+                  'Payment: ',
+                  style: TextStyle(fontWeight: FontWeight.w600),
+                ),
+                const SizedBox(width: 8),
+                ChoiceChip(
+                  label: const Text('Cash'),
+                  selected: _paymentMethod == 'Cash',
+                  onSelected: (_) => setState(() => _paymentMethod = 'Cash'),
+                ),
+                const SizedBox(width: 8),
+                ChoiceChip(
+                  label: const Text('Online'),
+                  selected: _paymentMethod == 'Online',
+                  onSelected: (_) => setState(() => _paymentMethod = 'Online'),
+                ),
+              ],
             ),
+            const SizedBox(height: 10),
+          ],
+          Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: _customerController,
+                  textCapitalization: TextCapitalization.words,
+                  decoration: const InputDecoration(
+                    labelText: 'Customer Name',
+                    prefixIcon: Icon(Icons.person_outline_rounded),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: TextField(
+                  controller: _phoneController,
+                  keyboardType: TextInputType.phone,
+                  decoration: const InputDecoration(
+                    labelText: 'Mobile No.',
+                    prefixIcon: Icon(Icons.phone_outlined),
+                  ),
+                ),
+              ),
+            ],
           ),
           const SizedBox(height: 14),
           ConstrainedBox(
-            constraints: const BoxConstraints(maxHeight: 260),
+            constraints: const BoxConstraints(maxHeight: 240),
             child: ListView.separated(
               shrinkWrap: true,
               itemCount: _items.length,

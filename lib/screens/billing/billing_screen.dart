@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import '../../models/cart_item.dart';
+import '../../models/customer.dart';
 import '../../models/product.dart';
 import '../../models/sale_transaction.dart';
 import '../../services/billing_service.dart';
+import '../../services/customer_service.dart';
 import '../../services/product_service.dart';
 import '../../utils/app_theme.dart';
 import '../../utils/formatters.dart';
@@ -23,8 +25,10 @@ class BillingScreen extends StatefulWidget {
 class _BillingScreenState extends State<BillingScreen> {
   final _productService = ProductService();
   final _billingService = BillingService();
+  final _customerService = CustomerService();
   final _searchController = TextEditingController();
   final _customerController = TextEditingController(text: 'Walk-in Customer');
+  final _customerPhoneController = TextEditingController();
   final _discountController = TextEditingController(text: '0');
   final _billTaxController = TextEditingController(text: '0');
   final Map<String, CartItem> _cart = {};
@@ -33,12 +37,14 @@ class _BillingScreenState extends State<BillingScreen> {
   String _selectedCategory = 'All';
   int _mobileViewIndex = 0; // 0 = Add Items, 1 = Current Bill
   bool _isPaid = true;
+  String _paymentMethod = 'Cash';
   bool _isCheckingOut = false;
 
   @override
   void dispose() {
     _searchController.dispose();
     _customerController.dispose();
+    _customerPhoneController.dispose();
     _discountController.dispose();
     _billTaxController.dispose();
     super.dispose();
@@ -385,25 +391,350 @@ class _BillingScreenState extends State<BillingScreen> {
     );
   }
 
+  Future<Customer?> _showQuickAddCustomerDialog({String initialName = ''}) async {
+    final nameController = TextEditingController(text: initialName.trim());
+    final phoneController = TextEditingController();
+    final formKey = GlobalKey<FormState>();
+    String? errorText;
+    bool isSaving = false;
+
+    return showDialog<Customer>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: const Text('Add New Customer'),
+          content: Form(
+            key: formKey,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                TextFormField(
+                  controller: nameController,
+                  textCapitalization: TextCapitalization.words,
+                  autofocus: initialName.trim().isEmpty,
+                  onChanged: (_) {
+                    if (errorText != null) {
+                      setDialogState(() => errorText = null);
+                    }
+                  },
+                  decoration: const InputDecoration(
+                    labelText: 'Customer Name',
+                    prefixIcon: Icon(Icons.person_outline_rounded),
+                  ),
+                  validator: (value) {
+                    if (value == null || value.trim().isEmpty) {
+                      return 'Name is required';
+                    }
+                    return null;
+                  },
+                ),
+                const SizedBox(height: 12),
+                TextFormField(
+                  controller: phoneController,
+                  keyboardType: TextInputType.phone,
+                  autofocus: initialName.trim().isNotEmpty,
+                  onChanged: (_) {
+                    if (errorText != null) {
+                      setDialogState(() => errorText = null);
+                    }
+                  },
+                  decoration: const InputDecoration(
+                    labelText: 'Mobile Number',
+                    prefixIcon: Icon(Icons.phone_outlined),
+                  ),
+                  validator: (value) {
+                    if (value == null || value.trim().isEmpty) {
+                      return 'Mobile number is required';
+                    }
+                    return null;
+                  },
+                ),
+                if (errorText != null) ...[
+                  const SizedBox(height: 10),
+                  Text(
+                    errorText!,
+                    style: const TextStyle(
+                      color: AppTheme.errorColor,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: isSaving ? null : () => Navigator.pop(context),
+              child: const Text('Cancel'),
+            ),
+            ElevatedButton(
+              onPressed: isSaving
+                  ? null
+                  : () async {
+                      if (!formKey.currentState!.validate()) return;
+                      setDialogState(() {
+                        isSaving = true;
+                        errorText = null;
+                      });
+                      try {
+                        final created = await _customerService.addCustomer(
+                          name: nameController.text,
+                          phone: phoneController.text,
+                        );
+                        if (context.mounted) Navigator.pop(context, created);
+                      } catch (e) {
+                        setDialogState(() {
+                          isSaving = false;
+                          errorText = e.toString().replaceFirst(
+                            'Exception: ',
+                            '',
+                          );
+                        });
+                      }
+                    },
+              child: isSaving
+                  ? const SizedBox(
+                      height: 18,
+                      width: 18,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: Colors.white,
+                      ),
+                    )
+                  : const Text('Save & Select'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _pickSavedCustomer() async {
+    final searchController = TextEditingController();
+    String query = '';
+
+    final chosen = await showDialog<Customer>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: const Text('Select Customer'),
+          content: SizedBox(
+            width: 360,
+            height: 360,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                TextField(
+                  controller: searchController,
+                  autofocus: true,
+                  onChanged: (val) {
+                    setDialogState(() => query = val.trim().toLowerCase());
+                  },
+                  decoration: InputDecoration(
+                    hintText: 'Search by name or mobile...',
+                    prefixIcon: const Icon(Icons.search_rounded),
+                    isDense: true,
+                    suffixIcon: query.isNotEmpty
+                        ? IconButton(
+                            onPressed: () {
+                              searchController.clear();
+                              setDialogState(() => query = '');
+                            },
+                            icon: const Icon(Icons.close_rounded),
+                          )
+                        : null,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Expanded(
+                  child: StreamBuilder<List<Customer>>(
+                    stream: _customerService.watchCustomers(),
+                    builder: (context, snapshot) {
+                      if (snapshot.connectionState == ConnectionState.waiting) {
+                        return const Center(child: CircularProgressIndicator());
+                      }
+                      final all = snapshot.data ?? [];
+                      final filtered = all.where((c) {
+                        if (query.isEmpty) return true;
+                        return c.name.toLowerCase().contains(query) ||
+                            c.phone.toLowerCase().contains(query);
+                      }).toList();
+
+                      if (filtered.isEmpty) {
+                        return Center(
+                          child: Padding(
+                            padding: const EdgeInsets.all(16),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  Icons.person_search_outlined,
+                                  size: 44,
+                                  color: Colors.grey.shade400,
+                                ),
+                                const SizedBox(height: 8),
+                                Text(
+                                  query.isEmpty
+                                      ? 'No saved customers yet'
+                                      : 'No customer found for "${searchController.text.trim()}"',
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(color: Colors.grey.shade700),
+                                ),
+                              ],
+                            ),
+                          ),
+                        );
+                      }
+
+                      return ListView.separated(
+                        itemCount: filtered.length,
+                        separatorBuilder: (_, _) => const Divider(height: 1),
+                        itemBuilder: (context, index) {
+                          final customer = filtered[index];
+                          return ListTile(
+                            dense: true,
+                            leading: CircleAvatar(
+                              child: Text(
+                                customer.name.isNotEmpty
+                                    ? customer.name[0].toUpperCase()
+                                    : '?',
+                              ),
+                            ),
+                            title: Text(
+                              customer.name,
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            subtitle: Text(
+                              customer.phone.isNotEmpty
+                                  ? customer.phone
+                                  : 'No mobile',
+                            ),
+                            onTap: () => Navigator.pop(dialogContext, customer),
+                          );
+                        },
+                      );
+                    },
+                  ),
+                ),
+                const SizedBox(height: 8),
+                OutlinedButton.icon(
+                  onPressed: () async {
+                    final created = await _showQuickAddCustomerDialog(
+                      initialName: searchController.text.trim(),
+                    );
+                    if (created != null && dialogContext.mounted) {
+                      Navigator.pop(dialogContext, created);
+                    }
+                  },
+                  icon: const Icon(Icons.person_add_alt_1_rounded),
+                  label: Text(
+                    query.isEmpty
+                        ? 'Add New Customer'
+                        : 'Add "${searchController.text.trim()}"',
+                  ),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () {
+                Navigator.pop(
+                  dialogContext,
+                  const Customer(
+                    id: '',
+                    name: 'Walk-in Customer',
+                    phone: '',
+                  ),
+                );
+              },
+              child: const Text('Walk-in'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('Close'),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    if (chosen != null) {
+      setState(() {
+        _customerController.text = chosen.name;
+        _customerPhoneController.text = chosen.phone;
+      });
+    }
+  }
+
+  bool get _isWalkInCustomer {
+    final name = _customerController.text.trim().toLowerCase();
+    return name.isEmpty || name == 'walk-in customer';
+  }
+
   Future<void> _completeSale() async {
     if (_cart.isEmpty || _isCheckingOut) return;
+
+    if (!_isPaid && _isWalkInCustomer) {
+      final action = await showDialog<String>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Customer Required'),
+          content: const Text(
+            'A Walk-in Customer cannot have an unpaid bill. Please select/add a customer or mark the bill as Paid.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Cancel'),
+            ),
+            OutlinedButton.icon(
+              onPressed: () => Navigator.pop(ctx, 'pick_customer'),
+              icon: const Icon(Icons.person_add_alt_1_rounded, size: 18),
+              label: const Text('Add / Select Customer'),
+            ),
+            ElevatedButton.icon(
+              onPressed: () => Navigator.pop(ctx, 'mark_paid'),
+              icon: const Icon(Icons.check_circle_outline_rounded, size: 18),
+              label: const Text('Mark Paid'),
+            ),
+          ],
+        ),
+      );
+
+      if (action == 'pick_customer') {
+        await _pickSavedCustomer();
+      } else if (action == 'mark_paid') {
+        setState(() => _isPaid = true);
+      }
+      return;
+    }
+
     setState(() => _isCheckingOut = true);
 
     try {
       final sale = await _billingService.completeSale(
         cartItems: _cart.values.toList(),
         customerName: _customerController.text,
+        customerPhone: _customerPhoneController.text,
         discountAmount: _discountAmount,
         billTaxPercent: _billTaxPercent,
         isPaid: _isPaid,
+        paymentMethod: _paymentMethod,
       );
       if (!mounted) return;
       setState(() {
         _cart.clear();
         _customerController.text = 'Walk-in Customer';
+        _customerPhoneController.clear();
         _discountController.text = '0';
         _billTaxController.text = '0';
         _isPaid = true;
+        _paymentMethod = 'Cash';
         _mobileViewIndex = 0;
       });
       await _showReceiptDialog(sale);
@@ -694,14 +1025,129 @@ class _BillingScreenState extends State<BillingScreen> {
               ],
             ),
             const SizedBox(height: 10),
-            TextField(
-              controller: _customerController,
-              textCapitalization: TextCapitalization.words,
-              decoration: const InputDecoration(
-                labelText: 'Customer Name (Optional)',
-                prefixIcon: Icon(Icons.person_outline_rounded),
+            InkWell(
+              onTap: _pickSavedCustomer,
+              borderRadius: BorderRadius.circular(12),
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 10,
+                ),
+                decoration: BoxDecoration(
+                  color: AppTheme.backgroundColor,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: Colors.grey.shade300),
+                ),
+                child: Row(
+                  children: [
+                    CircleAvatar(
+                      radius: 18,
+                      backgroundColor: Theme.of(
+                        context,
+                      ).colorScheme.primary.withValues(alpha: 0.12),
+                      child: Icon(
+                        Icons.person_outline_rounded,
+                        size: 20,
+                        color: Theme.of(context).colorScheme.primary,
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            _customerController.text.trim().isEmpty
+                                ? 'Walk-in Customer'
+                                : _customerController.text.trim(),
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w600,
+                              fontSize: 14.5,
+                            ),
+                          ),
+                          Text(
+                            _customerPhoneController.text.trim().isNotEmpty
+                                ? _customerPhoneController.text.trim()
+                                : 'Tap to search or add customer',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: Colors.grey.shade600,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Icon(
+                      Icons.person_search_rounded,
+                      color: Theme.of(context).colorScheme.primary,
+                    ),
+                  ],
+                ),
               ),
             ),
+            if (_isPaid) ...[
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  Text(
+                    'Payment Method:',
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      color: Colors.grey.shade700,
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  ChoiceChip(
+                    avatar: const Icon(Icons.payments_outlined, size: 17),
+                    label: const Text('Cash'),
+                    selected: _paymentMethod == 'Cash',
+                    onSelected: (_) => setState(() => _paymentMethod = 'Cash'),
+                  ),
+                  const SizedBox(width: 8),
+                  ChoiceChip(
+                    avatar: const Icon(Icons.qr_code_2_rounded, size: 17),
+                    label: const Text('Online'),
+                    selected: _paymentMethod == 'Online',
+                    onSelected: (_) => setState(() => _paymentMethod = 'Online'),
+                  ),
+                ],
+              ),
+            ] else if (_isWalkInCustomer) ...[
+              const SizedBox(height: 8),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 8,
+                ),
+                decoration: BoxDecoration(
+                  color: AppTheme.warningColor.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(
+                    color: AppTheme.warningColor.withValues(alpha: 0.4),
+                  ),
+                ),
+                child: const Row(
+                  children: [
+                    Icon(
+                      Icons.info_outline_rounded,
+                      size: 16,
+                      color: AppTheme.warningColor,
+                    ),
+                    SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'Select or add a customer above to save an unpaid bill, or switch to Paid.',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
             const SizedBox(height: 10),
             Expanded(
               child: items.isEmpty

@@ -1,13 +1,15 @@
 import 'package:flutter/material.dart';
 import '../services/auth_service.dart';
 import 'billing/billing_screen.dart';
+import 'customers/customers_screen.dart';
 import 'dashboard/dashboard_screen.dart';
 import 'inventory/inventory_screen.dart';
 import 'products/products_screen.dart';
 import 'sales/sales_screen.dart';
 
 /// Main navigation shell shown after the user signs in.
-/// Uses a bottom NavigationBar on mobile and a NavigationRail sidebar on web/wide screens.
+/// Uses a bottom NavigationBar + Customers button on mobile,
+/// and a 6-item NavigationRail sidebar on web/wide screens.
 class HomeShell extends StatefulWidget {
   const HomeShell({super.key});
 
@@ -25,6 +27,7 @@ class _HomeShellState extends State<HomeShell> {
     'Inventory',
     'Billing',
     'Sales History',
+    'Customers',
   ];
 
   Future<void> _confirmSignOut() async {
@@ -61,11 +64,23 @@ class _HomeShellState extends State<HomeShell> {
     final isWideScreen = MediaQuery.sizeOf(context).width >= 800;
 
     if (!isWideScreen) {
-      // Mobile app layout (unchanged)
+      // Mobile app layout with 5 bottom tabs + Customers action in AppBar
       return Scaffold(
         appBar: AppBar(
           title: Text(_selectedIndex == 0 ? shopTitle : _titles[_selectedIndex]),
           actions: [
+            IconButton(
+              tooltip: 'Customers & Pending Bills',
+              onPressed: () => setState(() => _selectedIndex = 5),
+              icon: Icon(
+                _selectedIndex == 5
+                    ? Icons.people_rounded
+                    : Icons.people_outline_rounded,
+                color: _selectedIndex == 5
+                    ? Theme.of(context).colorScheme.primary
+                    : null,
+              ),
+            ),
             IconButton(
               tooltip: 'Sign Out',
               onPressed: _confirmSignOut,
@@ -75,7 +90,7 @@ class _HomeShellState extends State<HomeShell> {
         ),
         body: _buildBody(),
         bottomNavigationBar: NavigationBar(
-          selectedIndex: _selectedIndex,
+          selectedIndex: _selectedIndex > 4 ? 0 : _selectedIndex,
           onDestinationSelected: (index) {
             setState(() => _selectedIndex = index);
           },
@@ -110,7 +125,7 @@ class _HomeShellState extends State<HomeShell> {
       );
     }
 
-    // Web / Desktop layout with persistent side NavigationRail
+    // Web / Desktop layout with persistent 6-item NavigationRail
     return Scaffold(
       body: Row(
         children: [
@@ -186,6 +201,11 @@ class _HomeShellState extends State<HomeShell> {
                 selectedIcon: Icon(Icons.receipt_long_rounded),
                 label: Text('Sales'),
               ),
+              NavigationRailDestination(
+                icon: Icon(Icons.people_outline_rounded),
+                selectedIcon: Icon(Icons.people_rounded),
+                label: Text('Customers'),
+              ),
             ],
           ),
           const VerticalDivider(thickness: 1, width: 1),
@@ -245,6 +265,8 @@ class _HomeShellState extends State<HomeShell> {
         return const BillingScreen();
       case 4:
         return const SalesScreen();
+      case 5:
+        return const CustomersScreen();
       default:
         return DashboardScreen(
           onNavigateTab: (index) => setState(() => _selectedIndex = index),

@@ -226,7 +226,8 @@ class _SalesScreenState extends State<SalesScreen> {
                 final matchesBill =
                     sale.billNumber.toLowerCase().contains(_searchQuery);
                 final matchesCustomer =
-                    sale.customerName.toLowerCase().contains(_searchQuery);
+                    sale.customerName.toLowerCase().contains(_searchQuery) ||
+                    sale.customerPhone.toLowerCase().contains(_searchQuery);
                 final matchesItem = sale.items.any(
                   (item) => item.name.toLowerCase().contains(_searchQuery),
                 );
@@ -264,9 +265,68 @@ class _SalesScreenState extends State<SalesScreen> {
                           color: Theme.of(context).colorScheme.primary,
                         ),
                       ),
-                      title: Text(
-                        '${sale.billNumber} • ${sale.customerName}',
-                        style: const TextStyle(fontWeight: FontWeight.w600),
+                      title: Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              sale.customerPhone.isNotEmpty
+                                  ? '${sale.billNumber} • ${sale.customerName} (${sale.customerPhone})'
+                                  : '${sale.billNumber} • ${sale.customerName}',
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                          if (!sale.isPaid)
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 6,
+                                vertical: 2,
+                              ),
+                              decoration: BoxDecoration(
+                                color: AppTheme.warningColor.withValues(
+                                  alpha: 0.15,
+                                ),
+                                borderRadius: BorderRadius.circular(4),
+                              ),
+                              child: Text(
+                                sale.statusLabel,
+                                style: TextStyle(
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.bold,
+                                  color: AppTheme.warningColor,
+                                ),
+                              ),
+                            )
+                          else
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 6,
+                                vertical: 2,
+                              ),
+                              decoration: BoxDecoration(
+                                color: (sale.paymentMethod == 'Online'
+                                        ? const Color(0xFF2563EB)
+                                        : AppTheme.successColor)
+                                    .withValues(alpha: 0.12),
+                                borderRadius: BorderRadius.circular(4),
+                              ),
+                              child: Text(
+                                sale.isDuePayment
+                                    ? 'DUES PAID • ${sale.paymentMethod.toUpperCase()}'
+                                    : sale.paymentMethod.toUpperCase(),
+                                style: TextStyle(
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.bold,
+                                  color: sale.isDuePayment
+                                      ? AppTheme.primaryColor
+                                      : (sale.paymentMethod == 'Online'
+                                            ? const Color(0xFF2563EB)
+                                            : AppTheme.successColor),
+                                ),
+                              ),
+                            ),
+                        ],
                       ),
                       subtitle: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
