@@ -1,0 +1,457 @@
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/material.dart';
+import '../models/sale_transaction.dart';
+import '../utils/app_theme.dart';
+import '../utils/formatters.dart';
+
+/// Sleek thermal/retail-style invoice dialog modeled after standard Indian GST bills.
+/// Reused after Billing checkout and when viewing bills in Sales History.
+class SleekBillReceiptDialog extends StatelessWidget {
+  final SaleTransaction sale;
+  final VoidCallback? onEdit;
+  final VoidCallback? onDelete;
+
+  const SleekBillReceiptDialog({
+    super.key,
+    required this.sale,
+    this.onEdit,
+    this.onDelete,
+  });
+
+  static const List<String> _months = [
+    'Jan',
+    'Feb',
+    'Mar',
+    'Apr',
+    'May',
+    'Jun',
+    'Jul',
+    'Aug',
+    'Sep',
+    'Oct',
+    'Nov',
+    'Dec',
+  ];
+
+  String _shortDate(DateTime dt) {
+    final day = dt.day.toString().padLeft(2, '0');
+    final month = _months[dt.month - 1];
+    return '$day - $month - ${dt.year}';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final user = FirebaseAuth.instance.currentUser;
+    final shopName =
+        (user?.displayName != null && user!.displayName!.trim().isNotEmpty)
+        ? user.displayName!.trim().toUpperCase()
+        : 'MINI STORE MANAGER';
+    final totalQtyCount = sale.items.length;
+
+    return Dialog(
+      backgroundColor: Colors.white,
+      surfaceTintColor: Colors.white,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 420),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              // Top Paid / Unpaid banner + optional Edit/Delete actions
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 8,
+                ),
+                decoration: BoxDecoration(
+                  color: sale.isPaid
+                      ? AppTheme.successColor.withValues(alpha: 0.12)
+                      : const Color(0xFF0284C7).withValues(alpha: 0.14),
+                  borderRadius: const BorderRadius.vertical(
+                    top: Radius.circular(12),
+                  ),
+                ),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 3,
+                      ),
+                      decoration: BoxDecoration(
+                        color: sale.isPaid
+                            ? AppTheme.successColor
+                            : const Color(0xFF0284C7),
+                        borderRadius: BorderRadius.circular(4),
+                      ),
+                      child: Text(
+                        sale.isPaid ? 'PAID' : 'UNPAID',
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 11,
+                          fontWeight: FontWeight.bold,
+                          letterSpacing: 0.8,
+                        ),
+                      ),
+                    ),
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (onEdit != null)
+                          IconButton(
+                            tooltip: 'Edit Bill',
+                            onPressed: () {
+                              Navigator.pop(context);
+                              onEdit!();
+                            },
+                            icon: const Icon(Icons.edit_outlined, size: 20),
+                          ),
+                        if (onDelete != null)
+                          IconButton(
+                            tooltip: 'Delete Bill',
+                            onPressed: () {
+                              Navigator.pop(context);
+                              onDelete!();
+                            },
+                            icon: const Icon(
+                              Icons.delete_outline_rounded,
+                              size: 20,
+                              color: AppTheme.errorColor,
+                            ),
+                          ),
+                        IconButton(
+                          tooltip: 'Close',
+                          onPressed: () => Navigator.pop(context),
+                          icon: const Icon(Icons.close_rounded, size: 20),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(
+                      shopName,
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        fontSize: 19,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: 0.6,
+                      ),
+                    ),
+                    if (user?.email != null) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        user!.email!,
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: Colors.grey.shade600,
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 14),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(
+                          'Bill No: ${sale.billNumber}',
+                          style: const TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        Text(
+                          'Date: ${_shortDate(sale.createdAt)}',
+                          style: const TextStyle(fontSize: 12.5),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      'Customer: ${sale.customerName}',
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        color: Colors.grey.shade800,
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    const _DashedDivider(),
+                    const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 6),
+                      child: Row(
+                        children: [
+                          SizedBox(
+                            width: 26,
+                            child: Text(
+                              'SN',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ),
+                          Expanded(
+                            flex: 4,
+                            child: Text(
+                              'Item',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ),
+                          SizedBox(
+                            width: 50,
+                            child: Text(
+                              'Qty',
+                              textAlign: TextAlign.right,
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ),
+                          SizedBox(
+                            width: 58,
+                            child: Text(
+                              'Price',
+                              textAlign: TextAlign.right,
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ),
+                          SizedBox(
+                            width: 64,
+                            child: Text(
+                              'Amt',
+                              textAlign: TextAlign.right,
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const _DashedDivider(),
+                    const SizedBox(height: 6),
+                    ...sale.items.asMap().entries.map((entry) {
+                      final sn = entry.key + 1;
+                      final item = entry.value;
+                      final taxLabel = item.taxPercent > 0
+                          ? ' (${Formatters.quantity(item.taxPercent)}% Tax)'
+                          : '';
+                      return Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 4),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            SizedBox(
+                              width: 26,
+                              child: Text(
+                                '$sn',
+                                style: const TextStyle(fontSize: 12.5),
+                              ),
+                            ),
+                            Expanded(
+                              flex: 4,
+                              child: Text(
+                                '${item.name}$taxLabel',
+                                style: const TextStyle(fontSize: 12.5),
+                              ),
+                            ),
+                            SizedBox(
+                              width: 50,
+                              child: Text(
+                                '${Formatters.quantity(item.quantity)} ${item.unit}',
+                                textAlign: TextAlign.right,
+                                style: const TextStyle(fontSize: 12),
+                              ),
+                            ),
+                            SizedBox(
+                              width: 58,
+                              child: Text(
+                                item.originalPrice.toStringAsFixed(2),
+                                textAlign: TextAlign.right,
+                                style: const TextStyle(fontSize: 12.5),
+                              ),
+                            ),
+                            SizedBox(
+                              width: 64,
+                              child: Text(
+                                item.lineTotal.toStringAsFixed(2),
+                                textAlign: TextAlign.right,
+                                style: const TextStyle(fontSize: 12.5),
+                              ),
+                            ),
+                          ],
+                        ),
+                      );
+                    }),
+                    const SizedBox(height: 6),
+                    const _DashedDivider(),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 6),
+                      child: Row(
+                        children: [
+                          const Expanded(
+                            child: Text(
+                              'Subtotal',
+                              style: TextStyle(fontSize: 12.5),
+                            ),
+                          ),
+                          Text(
+                            '$totalQtyCount item${totalQtyCount == 1 ? '' : 's'}',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: Colors.grey.shade600,
+                            ),
+                          ),
+                          const SizedBox(width: 24),
+                          Text(
+                            Formatters.currency(sale.subtotal),
+                            style: const TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    if (sale.discountAmount > 0 ||
+                        sale.taxSummary.isNotEmpty) ...[
+                      const _DashedDivider(),
+                      const SizedBox(height: 6),
+                    ],
+                    if (sale.discountAmount > 0)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 2),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.end,
+                          children: [
+                            const Text(
+                              'Discount',
+                              style: TextStyle(fontSize: 12.5),
+                            ),
+                            const SizedBox(width: 24),
+                            SizedBox(
+                              width: 78,
+                              child: Text(
+                                '-${sale.discountAmount.toStringAsFixed(2)}',
+                                textAlign: TextAlign.right,
+                                style: const TextStyle(
+                                  fontSize: 12.5,
+                                  color: AppTheme.successColor,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ...sale.taxSummary.entries.map(
+                      (e) => Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 2),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.end,
+                          children: [
+                            Text(e.key, style: const TextStyle(fontSize: 12.5)),
+                            const SizedBox(width: 24),
+                            SizedBox(
+                              width: 78,
+                              child: Text(
+                                e.value.toStringAsFixed(2),
+                                textAlign: TextAlign.right,
+                                style: const TextStyle(fontSize: 12.5),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    const _DashedDivider(),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 8),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          const Text(
+                            'TOTAL',
+                            style: TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                          Text(
+                            Formatters.currency(sale.totalAmount),
+                            style: const TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const _DashedDivider(),
+                    const SizedBox(height: 12),
+                    const Text(
+                      'Thank You',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    ElevatedButton(
+                      onPressed: () => Navigator.pop(context),
+                      child: const Text('Done'),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _DashedDivider extends StatelessWidget {
+  const _DashedDivider();
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        const dashWidth = 4.0;
+        const dashSpace = 3.0;
+        final dashCount =
+            (constraints.constrainWidth() / (dashWidth + dashSpace)).floor();
+        return Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: List.generate(
+            dashCount,
+            (_) => Container(
+              width: dashWidth,
+              height: 1,
+              color: Colors.grey.shade500,
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
