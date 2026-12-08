@@ -4,7 +4,8 @@ A modern, cross-platform **Inventory, POS Billing & Customer Dues Management** a
 
 > **Live Web App:** https://mini-store-manager.web.app  
 > **Android APK (Releases):** https://github.com/Abhi37231/mini_store_manager/releases/latest  
-> **GitHub Repository:** https://github.com/Abhi37231/mini_store_manager
+> **GitHub Repository:** https://github.com/Abhi37231/mini_store_manager                                                                     
+> **Demo Account:** Email:abhinandanyalamante33@gmail.com Pass:123456
 
 ---
 
