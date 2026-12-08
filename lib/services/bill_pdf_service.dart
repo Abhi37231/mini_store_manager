@@ -1,9 +1,9 @@
 import 'dart:typed_data';
-import 'package:firebase_auth/firebase_auth.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
 import '../models/sale_transaction.dart';
+import '../services/store_profile_service.dart';
 import '../utils/formatters.dart';
 
 /// Generates a Sleek Bill PDF matching the on-screen receipt,
@@ -31,11 +31,12 @@ class BillPdfService {
   }
 
   static Future<Uint8List> buildPdf(SaleTransaction sale) async {
-    final user = FirebaseAuth.instance.currentUser;
-    final shopName =
-        (user?.displayName != null && user!.displayName!.trim().isNotEmpty)
-        ? user.displayName!.trim().toUpperCase()
+    final profile = await StoreProfileService().getProfile();
+    final shopName = profile.shopName.trim().isNotEmpty
+        ? profile.shopName.trim().toUpperCase()
         : 'MINI STORE MANAGER';
+    final shopPhone = profile.phone.trim();
+    final shopEmail = profile.email.trim();
 
     final pdf = pw.Document();
     final statusText = sale.isDuePayment
@@ -82,10 +83,21 @@ class BillPdfService {
                   fontWeight: pw.FontWeight.bold,
                 ),
               ),
-              if (user?.email != null) ...[
+              if (shopPhone.isNotEmpty) ...[
                 pw.SizedBox(height: 2),
                 pw.Text(
-                  user!.email!,
+                  'Ph: $shopPhone',
+                  textAlign: pw.TextAlign.center,
+                  style: const pw.TextStyle(
+                    fontSize: 9.5,
+                    color: PdfColors.grey800,
+                  ),
+                ),
+              ],
+              if (shopEmail.isNotEmpty) ...[
+                pw.SizedBox(height: 2),
+                pw.Text(
+                  shopEmail,
                   textAlign: pw.TextAlign.center,
                   style: const pw.TextStyle(
                     fontSize: 9.5,
@@ -96,26 +108,48 @@ class BillPdfService {
               pw.SizedBox(height: 12),
               pw.Row(
                 mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+                crossAxisAlignment: pw.CrossAxisAlignment.start,
                 children: [
-                  pw.Text(
-                    'Bill No: ${sale.billNumber}',
-                    style: pw.TextStyle(
-                      fontSize: 10,
-                      fontWeight: pw.FontWeight.bold,
+                  pw.Expanded(
+                    child: pw.Column(
+                      crossAxisAlignment: pw.CrossAxisAlignment.start,
+                      children: [
+                        pw.Text(
+                          'Bill No: ${sale.billNumber}',
+                          style: pw.TextStyle(
+                            fontSize: 10,
+                            fontWeight: pw.FontWeight.bold,
+                          ),
+                        ),
+                        pw.SizedBox(height: 3),
+                        pw.Text(
+                          sale.customerPhone.isNotEmpty
+                              ? 'Customer: ${sale.customerName} (${sale.customerPhone})'
+                              : 'Customer: ${sale.customerName}',
+                          style: const pw.TextStyle(fontSize: 10),
+                        ),
+                      ],
                     ),
                   ),
-                  pw.Text(
-                    'Date: ${_shortDate(sale.createdAt)}',
-                    style: const pw.TextStyle(fontSize: 10),
+                  pw.SizedBox(width: 8),
+                  pw.Column(
+                    crossAxisAlignment: pw.CrossAxisAlignment.end,
+                    children: [
+                      pw.Text(
+                        'Date: ${_shortDate(sale.createdAt)}',
+                        style: const pw.TextStyle(fontSize: 10),
+                      ),
+                      pw.SizedBox(height: 2),
+                      pw.Text(
+                        'Time: ${Formatters.time(sale.createdAt)}',
+                        style: const pw.TextStyle(
+                          fontSize: 9.5,
+                          color: PdfColors.grey700,
+                        ),
+                      ),
+                    ],
                   ),
                 ],
-              ),
-              pw.SizedBox(height: 3),
-              pw.Text(
-                sale.customerPhone.isNotEmpty
-                    ? 'Customer: ${sale.customerName} (${sale.customerPhone})'
-                    : 'Customer: ${sale.customerName}',
-                style: const pw.TextStyle(fontSize: 10),
               ),
               pw.SizedBox(height: 8),
               pw.Divider(borderStyle: pw.BorderStyle.dashed),
@@ -384,11 +418,12 @@ class BillPdfService {
     DateTime? toDate,
     bool printInstead = false,
   }) async {
-    final user = FirebaseAuth.instance.currentUser;
-    final shopName =
-        (user?.displayName != null && user!.displayName!.trim().isNotEmpty)
-        ? user.displayName!.trim().toUpperCase()
+    final profile = await StoreProfileService().getProfile();
+    final shopName = profile.shopName.trim().isNotEmpty
+        ? profile.shopName.trim().toUpperCase()
         : 'MINI STORE MANAGER';
+    final shopPhone = profile.phone.trim();
+    final shopEmail = profile.email.trim();
 
     final purchaseBills = bills.where((b) => !b.isDuePayment).toList();
     final duePaymentBills = bills.where((b) => b.isDuePayment).toList();
@@ -419,6 +454,17 @@ class BillPdfService {
             textAlign: pw.TextAlign.center,
             style: pw.TextStyle(fontSize: 18, fontWeight: pw.FontWeight.bold),
           ),
+          if (shopPhone.isNotEmpty || shopEmail.isNotEmpty) ...[
+            pw.SizedBox(height: 2),
+            pw.Text(
+              [
+                if (shopPhone.isNotEmpty) 'Ph: $shopPhone',
+                if (shopEmail.isNotEmpty) shopEmail,
+              ].join('  |  '),
+              textAlign: pw.TextAlign.center,
+              style: const pw.TextStyle(fontSize: 9.5, color: PdfColors.grey700),
+            ),
+          ],
           pw.SizedBox(height: 4),
           pw.Text(
             'CUSTOMER STATEMENT (${filterLabel.toUpperCase()})',

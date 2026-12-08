@@ -12,7 +12,9 @@ class AuthScreen extends StatefulWidget {
 
 class _AuthScreenState extends State<AuthScreen> {
   final _formKey = GlobalKey<FormState>();
+  final _ownerNameController = TextEditingController();
   final _shopNameController = TextEditingController();
+  final _phoneController = TextEditingController();
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
   final _authService = AuthService();
@@ -23,7 +25,9 @@ class _AuthScreenState extends State<AuthScreen> {
 
   @override
   void dispose() {
+    _ownerNameController.dispose();
     _shopNameController.dispose();
+    _phoneController.dispose();
     _emailController.dispose();
     _passwordController.dispose();
     super.dispose();
@@ -42,9 +46,11 @@ class _AuthScreenState extends State<AuthScreen> {
         );
       } else {
         await _authService.register(
+          ownerName: _ownerNameController.text,
+          shopName: _shopNameController.text,
+          phone: _phoneController.text,
           email: _emailController.text,
           password: _passwordController.text,
-          shopName: _shopNameController.text,
         );
       }
     } catch (e) {
@@ -71,7 +77,7 @@ class _AuthScreenState extends State<AuthScreen> {
           child: SingleChildScrollView(
             padding: const EdgeInsets.all(24),
             child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 420),
+              constraints: const BoxConstraints(maxWidth: 440),
               child: Card(
                 child: Padding(
                   padding: const EdgeInsets.all(24),
@@ -81,12 +87,23 @@ class _AuthScreenState extends State<AuthScreen> {
                       mainAxisSize: MainAxisSize.min,
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        Icon(
-                          Icons.storefront_rounded,
-                          size: 52,
-                          color: Theme.of(context).colorScheme.primary,
+                        Center(
+                          child: Container(
+                            padding: const EdgeInsets.all(14),
+                            decoration: BoxDecoration(
+                              color: AppTheme.primaryColor.withValues(
+                                alpha: 0.12,
+                              ),
+                              borderRadius: BorderRadius.circular(18),
+                            ),
+                            child: const Icon(
+                              Icons.storefront_rounded,
+                              size: 44,
+                              color: AppTheme.primaryColor,
+                            ),
+                          ),
                         ),
-                        const SizedBox(height: 12),
+                        const SizedBox(height: 14),
                         Text(
                           'Mini Store Manager',
                           textAlign: TextAlign.center,
@@ -97,14 +114,31 @@ class _AuthScreenState extends State<AuthScreen> {
                         Text(
                           _isLoginMode
                               ? 'Sign in to manage your store'
-                              : 'Create your store account',
+                              : 'Create your store owner account',
                           textAlign: TextAlign.center,
                           style: TextStyle(color: Colors.grey.shade600),
                         ),
-                        const SizedBox(height: 24),
+                        const SizedBox(height: 22),
                         if (!_isLoginMode) ...[
                           TextFormField(
+                            controller: _ownerNameController,
+                            textCapitalization: TextCapitalization.words,
+                            textInputAction: TextInputAction.next,
+                            decoration: const InputDecoration(
+                              labelText: 'Your Name',
+                              prefixIcon: Icon(Icons.person_outline_rounded),
+                            ),
+                            validator: (value) {
+                              if (value == null || value.trim().isEmpty) {
+                                return 'Please enter your name';
+                              }
+                              return null;
+                            },
+                          ),
+                          const SizedBox(height: 14),
+                          TextFormField(
                             controller: _shopNameController,
+                            textCapitalization: TextCapitalization.words,
                             textInputAction: TextInputAction.next,
                             decoration: const InputDecoration(
                               labelText: 'Shop Name',
@@ -117,7 +151,23 @@ class _AuthScreenState extends State<AuthScreen> {
                               return null;
                             },
                           ),
-                          const SizedBox(height: 16),
+                          const SizedBox(height: 14),
+                          TextFormField(
+                            controller: _phoneController,
+                            keyboardType: TextInputType.phone,
+                            textInputAction: TextInputAction.next,
+                            decoration: const InputDecoration(
+                              labelText: 'Mobile Number',
+                              prefixIcon: Icon(Icons.phone_outlined),
+                            ),
+                            validator: (value) {
+                              if (value == null || value.trim().length < 10) {
+                                return 'Enter a valid mobile number';
+                              }
+                              return null;
+                            },
+                          ),
+                          const SizedBox(height: 14),
                         ],
                         TextFormField(
                           controller: _emailController,
@@ -134,7 +184,7 @@ class _AuthScreenState extends State<AuthScreen> {
                             return null;
                           },
                         ),
-                        const SizedBox(height: 16),
+                        const SizedBox(height: 14),
                         TextFormField(
                           controller: _passwordController,
                           obscureText: _obscurePassword,
@@ -163,7 +213,7 @@ class _AuthScreenState extends State<AuthScreen> {
                             return null;
                           },
                         ),
-                        const SizedBox(height: 24),
+                        const SizedBox(height: 22),
                         ElevatedButton(
                           onPressed: _isLoading ? null : _submit,
                           child: _isLoading

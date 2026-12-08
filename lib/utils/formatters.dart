@@ -30,14 +30,18 @@ class Formatters {
         .replaceFirst(RegExp(r'\.$'), '');
   }
 
+  static String time(DateTime dt) {
+    final hour12 = dt.hour % 12 == 0 ? 12 : dt.hour % 12;
+    final minute = dt.minute.toString().padLeft(2, '0');
+    final period = dt.hour >= 12 ? 'PM' : 'AM';
+    return '$hour12:$minute $period';
+  }
+
   static String dateTime(DateTime dt) {
     final day = dt.day.toString().padLeft(2, '0');
     final month = _months[dt.month - 1];
     final year = dt.year;
-    final hour12 = dt.hour % 12 == 0 ? 12 : dt.hour % 12;
-    final minute = dt.minute.toString().padLeft(2, '0');
-    final period = dt.hour >= 12 ? 'PM' : 'AM';
-    return '$day $month $year, $hour12:$minute $period';
+    return '$day $month $year, ${time(dt)}';
   }
 
   static bool isSameDay(DateTime a, DateTime b) {

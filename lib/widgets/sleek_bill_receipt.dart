@@ -1,7 +1,9 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import '../models/sale_transaction.dart';
+import '../models/store_profile.dart';
 import '../services/bill_pdf_service.dart';
+import '../services/store_profile_service.dart';
 import '../utils/app_theme.dart';
 import '../utils/formatters.dart';
 
@@ -87,13 +89,25 @@ class _SleekBillReceiptDialogState extends State<SleekBillReceiptDialog> {
   Widget build(BuildContext context) {
     final sale = widget.sale;
     final user = FirebaseAuth.instance.currentUser;
-    final shopName =
-        (user?.displayName != null && user!.displayName!.trim().isNotEmpty)
-        ? user.displayName!.trim().toUpperCase()
-        : 'MINI STORE MANAGER';
     final totalQtyCount = sale.items.length;
 
-    return Dialog(
+    return StreamBuilder<StoreProfile>(
+      stream: StoreProfileService().watchProfile(),
+      builder: (context, profileSnap) {
+        final profile = profileSnap.data;
+        final shopName =
+            (profile != null && profile.shopName.trim().isNotEmpty)
+            ? profile.shopName.trim().toUpperCase()
+            : ((user?.displayName != null &&
+                      user!.displayName!.trim().isNotEmpty)
+                  ? user.displayName!.trim().toUpperCase()
+                  : 'MINI STORE MANAGER');
+        final shopPhone = profile?.phone.trim() ?? '';
+        final shopEmail = (profile?.email.trim().isNotEmpty ?? false)
+            ? profile!.email.trim()
+            : (user?.email ?? '');
+
+        return Dialog(
       backgroundColor: Colors.white,
       surfaceTintColor: Colors.white,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
@@ -194,10 +208,21 @@ class _SleekBillReceiptDialogState extends State<SleekBillReceiptDialog> {
                         letterSpacing: 0.6,
                       ),
                     ),
-                    if (user?.email != null) ...[
+                    if (shopPhone.isNotEmpty) ...[
                       const SizedBox(height: 2),
                       Text(
-                        user!.email!,
+                        'Ph: $shopPhone',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: Colors.grey.shade700,
+                        ),
+                      ),
+                    ],
+                    if (shopEmail.isNotEmpty) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        shopEmail,
                         textAlign: TextAlign.center,
                         style: TextStyle(
                           fontSize: 12,
@@ -208,29 +233,51 @@ class _SleekBillReceiptDialogState extends State<SleekBillReceiptDialog> {
                     const SizedBox(height: 14),
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(
-                          'Bill No: ${sale.billNumber}',
-                          style: const TextStyle(
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w600,
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Bill No: ${sale.billNumber}',
+                                style: const TextStyle(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                              const SizedBox(height: 3),
+                              Text(
+                                sale.customerPhone.isNotEmpty
+                                    ? 'Customer: ${sale.customerName} (${sale.customerPhone})'
+                                    : 'Customer: ${sale.customerName}',
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  color: Colors.grey.shade800,
+                                ),
+                              ),
+                            ],
                           ),
                         ),
-                        Text(
-                          'Date: ${_shortDate(sale.createdAt)}',
-                          style: const TextStyle(fontSize: 12.5),
+                        const SizedBox(width: 8),
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          children: [
+                            Text(
+                              'Date: ${_shortDate(sale.createdAt)}',
+                              style: const TextStyle(fontSize: 12.5),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              'Time: ${Formatters.time(sale.createdAt)}',
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: Colors.grey.shade700,
+                              ),
+                            ),
+                          ],
                         ),
                       ],
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      sale.customerPhone.isNotEmpty
-                          ? 'Customer: ${sale.customerName} (${sale.customerPhone})'
-                          : 'Customer: ${sale.customerName}',
-                      style: TextStyle(
-                        fontSize: 12.5,
-                        color: Colors.grey.shade800,
-                      ),
                     ),
                     const SizedBox(height: 10),
                     const _DashedDivider(),
@@ -553,6 +600,8 @@ class _SleekBillReceiptDialogState extends State<SleekBillReceiptDialog> {
           ),
         ),
       ),
+    );
+      },
     );
   }
 }
